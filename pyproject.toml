@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "slopguard"
+version = "0.1.0"
+description = "Detect AI-hallucinated Python package imports before they are installed."
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "DraftByte"}]
+requires-python = ">=3.9"
+keywords = ["slopsquatting", "supply-chain", "imports", "pypi", "ai-safety"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Security",
+]
+
+[project.scripts]
+slopguard = "slopguard.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
