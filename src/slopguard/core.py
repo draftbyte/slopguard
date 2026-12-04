@@ -6,7 +6,12 @@ Verdict precedence (highest first):
 2. OK_LOCAL          — resolvable via find_spec (installed in site-packages).
                        find_spec only runs *finders*, never module code, but
                        note the caveat in the README.
-3. Online tier (unless --offline):
+3. DECLARED           — the name is declared in a project manifest
+                        (requirements*.txt, pyproject.toml [project]
+                        dependencies or [tool.poetry.dependencies]) or
+                        lockfile (poetry.lock). Properly declared names are
+                        not hallucination suspects and skip the PyPI check.
+4. Online tier (unless --offline):
    - TYPOSQUAT_SUSPECT — PyPI 404 AND edit distance 1-2 to a popular package.
    - UNKNOWN_ONLINE    — PyPI 404 (hallucination suspect).
    - OK                — PyPI 200.
@@ -22,10 +27,12 @@ import json
 import os
 import sys
 
+from .manifests import collect_declared
 from .pypi import ERROR, FOUND, NOT_FOUND, PyPIClient
 from .typosquat import find_typosquat
 
 STDLIB = "STDLIB"
+DECLARED = "DECLARED"
 OK = "OK"
 OK_LOCAL = "OK_LOCAL"
 UNKNOWN_ONLINE = "UNKNOWN_ONLINE"
@@ -75,15 +82,23 @@ def resolve_local(name: str) -> bool:
 
 def verdict_for(name: str, offline: bool = False,
                 client: PyPIClient | None = None,
-                known_popular=None) -> Verdict:
+                known_popular=None, declared=None) -> Verdict:
     """Produce a Verdict for one top-level import name.
 
     ``known_popular`` optionally overrides the built-in popular-package list.
+    ``declared`` maps canonical dependency names -> manifest source; a name
+    declared in a project manifest is never a hallucination suspect.
     """
     from .extractor import is_stdlib_name
 
     if is_stdlib_name(name):
         return Verdict(name, STDLIB, "Python standard library (no import performed)")
+    if declared:
+        from .manifests import canonicalize
+        source = declared.get(canonicalize(name))
+        if source:
+            return Verdict(name, DECLARED,
+                           f"declared in project manifest: {source}")
     if resolve_local(name):
         return Verdict(name, OK_LOCAL, "resolvable in this environment (find_spec)")
     if offline:
@@ -105,20 +120,30 @@ def verdict_for(name: str, offline: bool = False,
 
 
 def scan(root: str, offline: bool = False, exclude=None,
-         client: PyPIClient | None = None):
+         client: PyPIClient | None = None, check_manifests: bool = True):
     """Scan a path and return a report dict.
 
     Report shape:
       { "path", "files_scanned", "notes", "results": [Verdict.to_dict()...],
         "counts": {...} }
+
+    When ``check_manifests`` is True (default), declared dependencies from
+    requirements*.txt / pyproject.toml / poetry.lock are collected first and
+    imports matching them receive the DECLARED verdict instead of being
+    checked against PyPI.
     """
     from .extractor import extract_from_file, iter_target_files
 
     if not os.path.exists(root):
         raise FileNotFoundError(f"path not found: {root}")
 
-    results_by_name: dict[str, Verdict] = {}
+    declared: dict[str, str] = {}
     notes = []
+    if check_manifests:
+        declared, manifest_notes = collect_declared(root)
+        notes.extend(manifest_notes)
+
+    results_by_name: dict[str, Verdict] = {}
     file_count = 0
     for path in iter_target_files(root, exclude=exclude):
         file_count += 1
@@ -131,7 +156,7 @@ def scan(root: str, offline: bool = False, exclude=None,
         for name in names:
             if name not in results_by_name:
                 results_by_name[name] = verdict_for(
-                    name, offline=offline, client=client
+                    name, offline=offline, client=client, declared=declared
                 )
     results = sorted(results_by_name.values(), key=lambda v: v.name.lower())
     counts: dict[str, int] = {}

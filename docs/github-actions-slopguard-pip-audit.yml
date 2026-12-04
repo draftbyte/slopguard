@@ -1,0 +1,48 @@
+# Combined slopguard + pip-audit CI gate.
+#
+# slopguard  = do these dependency/import names even EXIST on PyPI?
+#              (catches typosquatting / hallucinated-import slop BEFORE install)
+# pip-audit  = are the KNOWN, installed packages vulnerable? (CVE advisories)
+#
+# They are complementary: pip-audit cannot flag a hallucinated name (there is
+# no advisory for a package that does not exist), and slopguard does not do
+# CVE lookups. Run both.
+
+name: dependency-security
+on: [push, pull_request]
+
+jobs:
+  slop-check:
+    name: slopguard — name-existence check (pre-install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install slopguard
+        run: pip install slopguard
+      - name: Scan imports for hallucinated / typosquatted names
+        run: |
+          slopguard . --json --report slopguard-report.json
+          # exit code 1 = suspects found; upload the report for review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: slopguard-report
+          path: slopguard-report.json
+
+  cve-audit:
+    name: pip-audit — CVE audit of installed packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install project + pip-audit
+        run: |
+          pip install .
+          pip install pip-audit
+      - name: Audit known installed packages for known vulnerabilities
+        run: pip-audit --strict

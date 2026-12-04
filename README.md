@@ -31,6 +31,7 @@ to run as a cheap gate before install, in review, or in CI.
 | Verdict | Meaning | Suspect? |
 |---|---|---|
 | `STDLIB` | Python standard library | no |
+| `DECLARED` | declared in `requirements*.txt`, `pyproject.toml` (`[project] dependencies` or `[tool.poetry.dependencies]`) or `poetry.lock` — not a hallucination suspect; PyPI check skipped | no |
 | `OK_LOCAL` | resolvable in this environment | no |
 | `OK` | exists on PyPI | no |
 | `UNKNOWN_ONLINE` | PyPI returned 404 — hallucination suspect | **yes** |
@@ -67,6 +68,65 @@ Exit codes: `0` clean · `1` suspects found · `2` usage error.
 }
 ```
 
+## Manifest & lockfile awareness (v0.2.0)
+
+An import that **is properly declared** in your project's dependency
+manifest is not a hallucination — so slopguard no longer flags it. Before
+the PyPI tier, slopguard collects declared dependency names from:
+
+- `requirements*.txt` (e.g. `requirements.txt`, `requirements-dev.txt`)
+- `pyproject.toml` — `[project] dependencies` and poetry-style
+  `[tool.poetry.dependencies]` (parsed with stdlib `tomllib` on Python 3.11+;
+  on Python 3.10 a documented naive line-based fallback is used and a note is
+  emitted — multi-line/unusual TOML may be missed)
+- `poetry.lock` (`[[package]]` entries)
+
+Names are matched PEP 503-style (case-insensitive, `[-_.]` collapsed), so
+`import weird_pkg_name` matches a declared `weird-pkg-name`. A declared
+import gets the verdict `DECLARED` and is **never sent to PyPI**. Malformed
+manifest files are tolerated with a warning note, never a crash. Disable the
+behaviour with `--no-manifests` to restore strict per-import checking.
+
+## slopguard vs pip-audit — complementary, not competing
+
+**slopguard and pip-audit do different jobs and belong in the same CI.**
+
+- **slopguard answers: do these names exist?** It catches typosquatting and
+  hallucinated-import slop *before install*. A hallucinated package name has
+  no CVE and no advisory — pip-audit cannot see it, because pip-audit only
+  checks advisories for packages that already exist in your environment.
+- **pip-audit answers: are the *real* packages vulnerable?** Once the names
+  are legitimate and installed, pip-audit audits them against the PyPI
+  vulnerability database.
+
+Suggested CI — run both:
+
+```yaml
+name: dependency-security
+on: [push, pull_request]
+jobs:
+  slop-check:            # 1. do the names exist? (before install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install slopguard && slopguard . --json --report slopguard.json
+  cve-audit:             # 2. are the installed packages vulnerable?
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: |
+          pip install pip-audit
+          pip install -r requirements.txt
+          pip-audit --strict
+```
+
+A ready-to-copy combined workflow lives at
+[docs/github-actions-slopguard-pip-audit.yml](docs/github-actions-slopguard-pip-audit.yml).
+
 ## CI example (GitHub Actions)
 
 ```yaml
@@ -91,6 +151,11 @@ slopguard itself resolves to `OK` or `STDLIB` — a real dogfood gate.
 - **This is not a security verdict.** A `TYPOSQUAT_SUSPECT` or
   `UNKNOWN_ONLINE` result means *a human should look*, not that the package
   is malicious. A package that exists on PyPI can still be compromised.
+- **Manifest matching is name-based.** slopguard matches import names to
+  declared dependency names PEP 503-style (case/`-`/`_`/`.` collapsed). It
+  does not resolve import-name ↔ distribution-name aliases (e.g. the
+  distribution `python-dateutil` imports as `dateutil`); such an import is
+  checked against PyPI as usual.
 - **Private / internal packages produce false positives.** Any name that
   resolves only from a private index or a vendored directory will be flagged
   `UNKNOWN_ONLINE`. Use `--exclude` or treat output as a review aid.

@@ -33,6 +33,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="also write the JSON report to FILE")
     parser.add_argument("--exclude", action="append", default=[],
                         metavar="DIR", help="exclude a directory name (repeatable)")
+    parser.add_argument("--no-manifests", action="store_true",
+                        dest="no_manifests",
+                        help="do not read requirements*.txt / pyproject.toml / "
+                             "poetry.lock; check every import against PyPI")
     parser.add_argument("--version", action="version",
                         version=f"slopguard {__version__}")
     return parser
@@ -46,7 +50,8 @@ def main(argv=None) -> int:
         parser.print_usage(sys.stderr)
         return 2
     try:
-        report = scan(args.path, offline=args.offline, exclude=args.exclude)
+        report = scan(args.path, offline=args.offline, exclude=args.exclude,
+                      check_manifests=not args.no_manifests)
     except (NotADirectoryError, FileNotFoundError):
         print(f"slopguard: error: path not found: {args.path}", file=sys.stderr)
         return 2

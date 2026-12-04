@@ -368,7 +368,10 @@ class TestScanReport(unittest.TestCase):
             self.assertEqual(report["files_scanned"], 3)
             counts = report["counts"]
             self.assertEqual(counts.get(core.STDLIB), 1)
-            self.assertGreaterEqual(counts.get(core.UNVERIFIED_OFFLINE, 0), 3)
+            # numpy and another_ghost_pkg are declared in requirements.txt
+            # -> DECLARED (v0.2); the rest are unverified in offline mode.
+            self.assertEqual(counts.get(core.DECLARED), 2)
+            self.assertEqual(counts.get(core.UNVERIFIED_OFFLINE), 2)
             self.assertEqual(report["suspects"], 0)  # offline never suspects
 
     def test_scan_online_mocked(self):
@@ -379,13 +382,30 @@ class TestScanReport(unittest.TestCase):
                 "reqests": 404, "numpy": "ok",
             })
             report = core.scan(
-                tmp, client=pypi.PyPIClient(opener=fake, retries=0))
+                tmp, client=pypi.PyPIClient(opener=fake, retries=0),
+                check_manifests=False)
             verdicts = {r["package"]: r["verdict"] for r in report["results"]}
             self.assertEqual(verdicts["ghost_pkg_xyz"], core.UNKNOWN_ONLINE)
             self.assertEqual(verdicts["reqests"], core.TYPOSQUAT_SUSPECT)
             self.assertEqual(verdicts["numpy"], core.OK)
             self.assertEqual(verdicts["os"], core.STDLIB)
             self.assertEqual(report["suspects"], 3)
+
+    def test_scan_online_declared_not_queried(self):
+        """v0.2: a declared dependency is never checked against PyPI."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write_repo(tmp)
+            calls = []
+
+            class RecordingClient:
+                def check(self, name):
+                    calls.append(name)
+                    return core.NOT_FOUND
+
+            report = core.scan(tmp, client=RecordingClient())
+            verdicts = {r["package"]: r["verdict"] for r in report["results"]}
+            self.assertEqual(verdicts["numpy"], core.DECLARED)
+            self.assertNotIn("numpy", calls)
 
     def test_scan_exclude(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -491,7 +511,7 @@ class TestCLI(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 main(["--version"])
         self.assertEqual(ctx.exception.code, 0)
-        self.assertIn("slopguard 0.1.0", buf.getvalue())
+        self.assertIn("slopguard 0.2.0", buf.getvalue())
 
     def test_parser_rejects_no_path(self):
         with self.assertRaises(SystemExit):

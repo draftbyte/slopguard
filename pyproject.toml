@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "slopguard"
-version = "0.1.0"
+version = "0.2.0"
 description = "Detect AI-hallucinated Python package imports before they are installed."
 readme = "README.md"
 license = {text = "MIT"}
