@@ -23,9 +23,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Dogfood — slopguard scans its own repo (offline tier)
+      - name: Dogfood — slopguard scans its own source (offline tier)
         run: |
-          PYTHONPATH=src python -m slopguard . --offline --json --report slopguard-self-scan.json
+          # Scan src/ only: test fixtures intentionally contain ghost packages,
+          # which would trip the exit code by design.
+          PYTHONPATH=src python -m slopguard src --offline --json --report slopguard-self-scan.json
           echo "--- self-scan verdicts ---"
           cat slopguard-self-scan.json
           # Offline tier: own imports must all be STDLIB or OK_LOCAL/UNVERIFIED —
