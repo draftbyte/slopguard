@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    import json
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.path:
@@ -50,7 +51,6 @@ def main(argv=None) -> int:
         print(f"slopguard: error: path not found: {args.path}", file=sys.stderr)
         return 2
     if args.json_output:
-        import json
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         print(render_text(report))
