@@ -54,6 +54,9 @@ def main(argv=None) -> int:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         print(render_text(report))
+    if args.report:
+        with open(args.report, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2, sort_keys=True)
     return 1 if report["suspects"] else 0
 
 

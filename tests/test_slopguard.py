@@ -464,6 +464,15 @@ class TestCLI(unittest.TestCase):
     def test_exit_2_missing_path(self):
         self.assertEqual(main([os.path.join(self.tmp, "nope"), "--offline"]), 2)
 
+    def test_report_file_written(self):
+        rep = os.path.join(self.tmp, "rep.json")
+        code = main([self.tmp, "--offline", "--report", rep])
+        self.assertEqual(code, 0)
+        with open(rep, encoding="utf-8") as fh:
+            data = json.load(fh)
+        self.assertIn("suspects", data)
+        self.assertIn("files_scanned", data)
+
     def test_json_mode(self):
         import io
         from contextlib import redirect_stdout
